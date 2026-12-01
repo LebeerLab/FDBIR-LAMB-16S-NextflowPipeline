@@ -82,7 +82,7 @@ process EMU_COMBINATOR {
     """
     TSVPATH=${all_rels.size() > 0 ? "$params.outdir/$params.emu_dir/results" : tsv_dir[0]}
     echo \$TSVPATH
-    emu combine-outputs \$TSVPATH species
+    emu combine-outputs --counts \$TSVPATH species
     TSVREALPATH=\$(realpath \$TSVPATH)
     """
 

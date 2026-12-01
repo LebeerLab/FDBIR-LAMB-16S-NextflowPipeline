@@ -1,8 +1,6 @@
 
 process DORADO_BASECALL { 
 
-    publishDir "$params.outdir/$params.dorado_fastq_out", mode: 'copy'
-
     label 'SuperHeavy'
 
     input:
@@ -37,11 +35,15 @@ process DORADO_BASECALL {
 
 process DORADO_DEMULTIPLEX {
 
-    publishDir "$params.outdir/$params.dorado_fastq_out", mode: 'copy'
+    input: 
+    path(bam)
+    path(samplesheet)
 
-    input: path(bam)
+    output: 
+    path("*_pass_*.fastq.gz"), emit: fastq_pass
+    path("*_fail_*.fastq.gz"), emit: fastq_fail, optional: true
+    path("*_unclassified_*.fastq.gz"), emit: fastq_unclassified, optional: true
 
-    output: path("*.fastq"), emit: fastq
 
     script:
     """
@@ -49,18 +51,13 @@ process DORADO_DEMULTIPLEX {
     --output-dir . \
     --kit-name "$params.dorado_kitname" \
     --threads $task.cpus \
+    --sample-sheet "$samplesheet" \
     --emit-fastq \
     "$bam"
 
-    SUFFIX="_calls.bam"
-    WORD="$bam"
-    RUNNAME=\${WORD%"\$SUFFIX"}
+    find . -name '*.fastq' | xargs mv -t .
+    gzip *.fastq
 
-    for fastq in ./*.fastq; do
-        echo \$fastq
-        BARCODE=\$(echo "\$fastq" | tr '_' '\n' | tail -n -1)
-        mv "\$fastq" "\${RUNNAME}_\${BARCODE}"
-    done
     """
 
 }
