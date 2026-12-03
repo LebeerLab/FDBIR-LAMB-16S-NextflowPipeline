@@ -29,12 +29,12 @@ process FILTLONG_FILTER{
 process CHOPPER_FILTER{
 
     conda "bioconda::chopper"
-
+    tag "${sample_id}" 
     input:
-    path fastq_file
+    tuple val(sample_id), path(fastq_file)
 
     output:
-    path("filtered_*.fastq.gz"), emit: filtered
+    tuple val(sample_id), path("filtered_*.fastq.gz"), emit: filtered
 
     script:
     """
@@ -43,7 +43,7 @@ process CHOPPER_FILTER{
     --input $fastq_file \
     --cutoff $params.chopper_cutoff \
     --threads $params.chopper_threadc |
-    gzip > filtered_"$fastq_file"
+    gzip > filtered_"$sample_id".fastq.gz
 
     """
 }

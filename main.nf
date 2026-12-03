@@ -29,7 +29,11 @@ workflow {
             Channel.empty()
               
     fastq_ch = params.from_fastq && start_point == "fastq" ? 
-               Channel.fromPath("${params.from_fastq}/*.fastq") : 
+               Channel.fromPath("${params.from_fastq}/*.fastq*")
+               .map { fastq ->
+                        def id = fastq.name.replaceFirst(/^.*_pass_/, '').replaceFirst(/(_[^_]+){3}\.fastq(\.gz)?$/, '')
+                        tuple(id, fastq)
+                }: 
                Channel.empty()
                
     clean_fastq_ch = params.from_clean_fastq && start_point == "clean_fastq" ? 
@@ -58,11 +62,20 @@ workflow {
     demux = DORADO_DEMULTIPLEX(bams.bam, samplesheet_ch)
 
     all_fastq = demux.fastq_pass\
-        .flatten()
+        .flatMap{ files -> files }
+        .map { fastq ->
+        def id = fastq.name.replaceFirst(/^.*_pass_/, '').replaceFirst(/(_[^_]+){3}\.fastq(\.gz)?$/, '')
+        tuple(id, fastq)
+        }
+        .filter{sample_id, fastq -> sample_id != 'unclassified'}
         .mix(fastq_ch)
 
     // nanoplot as quality control (before filtering)
-    NANOPLOT_QC(all_fastq.collect())
+    NANOPLOT_QC(
+        all_fastq.
+        map{ sample_id, fastq -> fastq }
+        .collect()
+        )
 
     // use filtlong and chopper to remove any undesirable reads
     // filtlong_filtered_fastq = FILTLONG_FILTER(all_fastq.flatten())
@@ -71,18 +84,21 @@ workflow {
     all_clean_fastq = chopper_filtered_fastq.filtered.mix(clean_fastq_ch)
 
     // nanoplot as quality control (for comparison with pre)
-    NANOPLOT_QC_AFTER(all_clean_fastq.collect())
-
-    // first check if a db exists at given dir
-    // dbch = EMU_CHECKDB()
+    NANOPLOT_QC_AFTER(
+        all_clean_fastq
+        .map{ sample_id, fastq -> fastq }
+        .collect()
+        )
 
     // relative abundance estimation with emudb
-    // estimation_tsv = EMU_ABUNDANCE(dbch.dbchecked, all_clean_fastq)
+    emudb = Channel.fromPath("${params.emu_dbdir}")
+    estimation_tsv = EMU_ABUNDANCE(emudb, all_clean_fastq)
     
     // all_taxons_tsv = estimation_tsv.taxons.mix(taxons_tsv_ch)
-    // all_distributions_tsv = estimation_tsv.distributions.mix(distributions_tsv_ch)
+    all_distributions_tsv = estimation_tsv.distributions.mix(distributions_tsv_ch)
 
-    // combined_tsv = EMU_COMBINATOR(estimation_tsv.taxons.toList(), tsv_ch.toList())
+    //counts_per_sample = all_distributions_tsv.taxons.collect()
+    //profile = EMU_COMBINATOR(counts_per_sample)
 
     // TIDYTACOS_CREATOR(combined_tsv.combineddir, params.tt_objname)
     // NAIVEANALYSIS(all_taxons_tsv, all_distributions_tsv, params.tt_objname)
@@ -98,28 +114,26 @@ workflow {
       filtered = all_clean_fastq
       nanoplot_before = NANOPLOT_QC.out
       nanoplot_after = NANOPLOT_QC_AFTER.out
+      //emu_profile = profile
 }
 
 output {
         basecalls { 
                 path "fastq" 
-                mode "copy"
                 }
         demuxed { 
                 path "fastq" 
-                mode "copy"
                 }
         filtered { 
                 path "fastq_filtered"
-                name { it.name.replaceFirst(/^filtered_/, '')}
-                mode "copy"
                 }
         nanoplot_before  { 
                 path "nanoplot/before"
-                mode "copy" 
         }
         nanoplot_after { 
                 path "nanoplot/after"
-                mode "copy" 
                 }
+        // emu_profile {
+        //         path "emu"
+        // }
 }
