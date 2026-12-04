@@ -59,8 +59,8 @@ process EMU_ABUNDANCE {
     tuple val(sample_id), path(fastq_file)
 
     output:
-    path("results/*abundance.tsv"), emit: taxons
-    path("results/*distributions.tsv"), emit: distributions
+    path("*abundance.tsv"), emit: taxons
+    path("*distributions.tsv"), emit: distributions
 
     script:
     """
@@ -68,7 +68,8 @@ process EMU_ABUNDANCE {
       --keep-counts \
       --keep-read-assignments \
       --threads $task.cpus \
-      --output-basename "$sample_id"
+      --output-basename "$sample_id" \
+      --output-dir .
     """
 }
 
