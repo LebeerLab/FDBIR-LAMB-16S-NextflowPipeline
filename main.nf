@@ -1,12 +1,10 @@
 include { DORADO_BASECALL} from './modules/basecall_demultiplex.nf'
 include { DORADO_DEMULTIPLEX} from './modules/basecall_demultiplex.nf'
-include { PREFILTERING_QC } from './modules/qc_flows.nf'
-include { POSTFILTERING_QC } from './modules/qc_flows.nf'
-include { FILTLONG_FILTER } from './modules/filtering.nf'
+include { NANOPLOT_QC } from './modules/qc_flows.nf'
+include { NANOPLOT_QC as NANOPLOT_QC_AFTER } from './modules/qc_flows.nf'
 include { CHOPPER_FILTER } from './modules/filtering.nf'
 include { EMU_ABUNDANCE } from './modules/emu_abundance.nf'
 include { EMU_COMBINATOR } from './modules/emu_abundance.nf'
-include { EMU_CHECKDB } from './modules/emu_abundance.nf'
 include { TIDYTACOS_CREATOR } from './modules/tidytacos_conversion.nf'
 include { TIDYTACOS_QC_CREATOR } from './modules/tidytacos_qc.nf'
 include { TIDYTACOS_QC_COMBINATOR } from './modules/tidytacos_qc.nf'
@@ -23,9 +21,19 @@ workflow {
     pod5_ch = params.from_pod5 && start_point == "pod5" ? 
             Channel.fromPath(params.from_pod5.tokenize(' ')) : 
             Channel.empty()
+
+    samplesheet_ch = params.from_pod5 && start_point == "pod5" ?
+            Channel.fromPath(params.samplesheet) :
+            Channel.empty()
               
     fastq_ch = params.from_fastq && start_point == "fastq" ? 
-               Channel.fromPath("${params.from_fastq}/*.fastq") : 
+               Channel.fromPath("${params.from_fastq}/*.fastq*")
+               .map { fastq ->
+                        def id = fastq.name
+                          .replaceFirst(/^.*_pass_/, '')
+                          .replaceFirst(/(_[^_]+){3}\.fastq(\.gz)?$/, '')
+                        tuple(id, fastq)
+                }: 
                Channel.empty()
                
     clean_fastq_ch = params.from_clean_fastq && start_point == "clean_fastq" ? 
@@ -51,38 +59,84 @@ workflow {
 
     // dorado batch analyse pod5 files
     bams = DORADO_BASECALL(pod5_ch)
-    fastq = DORADO_DEMULTIPLEX(bams.bam)
+    demux = DORADO_DEMULTIPLEX(bams.bam, samplesheet_ch)
 
-    all_fastq = fastq.fastq.mix(fastq_ch)
+    all_fastq = demux.fastq_pass\
+        .flatMap{ files -> files }
+        .map { fastq ->
+        def id = fastq.name.replaceFirst(/^.*_pass_/, '').replaceFirst(/(_[^_]+){3}\.fastq(\.gz)?$/, '')
+        tuple(id, fastq)
+        }
+        .filter{sample_id, fastq -> sample_id != 'unclassified'}
+        .mix(fastq_ch)
 
     // nanoplot as quality control (before filtering)
-    PREFILTERING_QC(all_fastq)
+    NANOPLOT_QC(
+        all_fastq.
+        map{ sample_id, fastq -> fastq }
+        .collect()
+        )
 
     // use filtlong and chopper to remove any undesirable reads
-    filtlong_filtered_fastq = FILTLONG_FILTER(all_fastq.flatten())
-    chopper_filtered_fastq = CHOPPER_FILTER(filtlong_filtered_fastq.filtered)
+    // filtlong_filtered_fastq = FILTLONG_FILTER(all_fastq.flatten())
+    chopper_filtered_fastq = CHOPPER_FILTER(all_fastq)
     
     all_clean_fastq = chopper_filtered_fastq.filtered.mix(clean_fastq_ch)
 
     // nanoplot as quality control (for comparison with pre)
-    POSTFILTERING_QC(all_clean_fastq)
-
-    // first check if a db exists at given dir
-    dbch = EMU_CHECKDB()
+    NANOPLOT_QC_AFTER(
+        all_clean_fastq
+        .map{ sample_id, fastq -> fastq }
+        .collect()
+        )
 
     // relative abundance estimation with emudb
-    estimation_tsv = EMU_ABUNDANCE(dbch.dbchecked, all_clean_fastq)
+    emudb = Channel.value(file(params.emu_dbdir))
+    estimation_tsv = EMU_ABUNDANCE(emudb, all_clean_fastq)
+
     
     all_taxons_tsv = estimation_tsv.taxons.mix(taxons_tsv_ch)
     all_distributions_tsv = estimation_tsv.distributions.mix(distributions_tsv_ch)
 
-    combined_tsv = EMU_COMBINATOR(estimation_tsv.taxons.toList(), tsv_ch.toList())
+    counts_per_sample = all_taxons_tsv.collect()
+    profile = EMU_COMBINATOR(counts_per_sample)
 
-    TIDYTACOS_CREATOR(combined_tsv.combineddir, params.tt_objname)
-    NAIVEANALYSIS(all_taxons_tsv, all_distributions_tsv, params.tt_objname)
+    TIDYTACOS_CREATOR(profile.combined)
 
-    ttqc_obj = TIDYTACOS_QC_CREATOR(all_taxons_tsv, all_distributions_tsv, params.tt_objname)
+    publish:
+      basecalls = bams.bam
+      demuxed = all_fastq
+      filtered = all_clean_fastq
+      nanoplot_before = NANOPLOT_QC.out
+      nanoplot_after = NANOPLOT_QC_AFTER.out
+      emu_distrib = all_distributions_tsv
+      emu_profile = profile
+      tidytacos = TIDYTACOS_CREATOR.out
+}
 
-    all_ttqc_obj = ttqc_obj.mix(tidytacos_ch)
-    TIDYTACOS_QC_COMBINATOR(all_ttqc_obj.collect(), params.tt_objname)
+output {
+        basecalls { 
+                path "fastq" 
+                }
+        demuxed { 
+                path "fastq" 
+                }
+        filtered { 
+                path "fastq_filtered"
+                }
+        nanoplot_before  { 
+                path "nanoplot/before"
+        }
+        nanoplot_after { 
+                path "nanoplot/after"
+                }
+
+        emu_distrib {
+                path "emu/read_distribution"
+        }
+        emu_profile {
+                path "emu"
+        }
+
+        tidytacos {}
 }

@@ -3,4 +3,6 @@
 work/
 NFLogs/
 gtdb/
-nextflow.config
+samplesheet
+pod5
+.nextflow*

@@ -7,7 +7,6 @@ process EMU_CHECKDB {
     """
     DB_DIR="${params.emu_dbdir}/${params.emu_dbname}"
     EMU_ON_NODBPRESENT="${params.emu_on_NoDBPresent}"
-
     DB_MISSING=false
 
     if [ ! -d "\$DB_DIR" ]; then
@@ -28,11 +27,12 @@ process EMU_CHECKDB {
         if [ "\$EMU_ON_NODBPRESENT" = "auto" ]; then
             echo "Database missing but emu_on_NoDBPresent is set to auto - creating db"
 
-            python $params.scripts_dir/gtdb_auxilary_helpers.py\
+            gtdb_auxilary_helpers.py\
             --fasta_fetch $params.emu_gtdblink/$params.emu_gtdb_fnapath\
             --fasta_name f.fasta\
             --map_name m.map\
-            --tsv_name t.tsv
+            --tsv_name t.tsv \
+            emudb_aux
 
             emu build-database $params.emu_dbname --sequences f.fasta --seq2tax m.map --taxonomy-list t.tsv
 
@@ -50,40 +50,41 @@ process EMU_CHECKDB {
 
 process EMU_ABUNDANCE { 
     
-    publishDir "$params.outdir/$params.emu_dir", mode: 'copy'
-    
+    conda 'bioconda::emu'
+    tag "${sample_id}" 
     label 'SuperHeavy'
 
     input:
-    val check_result
-    path fastq_file
+    path db
+    tuple val(sample_id), path(fastq_file)
 
     output:
-    path("results/*abundance.tsv"), emit: taxons, optional: true
-    path("results/*distributions.tsv"), emit: distributions, optional: true
+    path("results/*abundance.tsv"), emit: taxons
+    path("results/*distributions.tsv"), emit: distributions
 
     script:
     """
-    emu abundance "$fastq_file" --db "$params.emu_dbdir/$params.emu_dbname" --keep-counts --keep-read-assignments --threads $params.emu_threadc
+    emu abundance "$fastq_file" --db "$db" \
+      --keep-counts \
+      --keep-read-assignments \
+      --threads $task.cpus \
+      --output-basename "$sample_id"
     """
 }
 
 process EMU_COMBINATOR {
-    publishDir "$params.outdir/$params.emu_dir", mode: 'copy'
+
+    conda 'bioconda::emu'
 
     input:
     path all_rels
-    path tsv_dir
 
     output:
-    env TSVREALPATH, emit: combineddir
+    path ("emu-combined-species-counts.tsv"), emit: combined
 
     script:
     """
-    TSVPATH=${all_rels.size() > 0 ? "$params.outdir/$params.emu_dir/results" : tsv_dir[0]}
-    echo \$TSVPATH
-    emu combine-outputs \$TSVPATH species
-    TSVREALPATH=\$(realpath \$TSVPATH)
+    emu combine-outputs --counts . species
     """
 
 }

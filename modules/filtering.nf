@@ -28,26 +28,22 @@ process FILTLONG_FILTER{
 
 process CHOPPER_FILTER{
 
-    publishDir "$params.outdir/$params.chopper_dir", mode: 'copy'
-
+    conda "bioconda::chopper"
+    tag "${sample_id}" 
     input:
-    path fastq_file
+    tuple val(sample_id), path(fastq_file)
 
     output:
-    path("filtered_*.fastq"), emit: filtered, optional: true
+    tuple val(sample_id), path("filtered_*.fastq.gz"), emit: filtered
 
     script:
     """
     chopper \
-    --input $fastq_file\
-    --trim $params.chopper_cutoff\
-    --threads $params.chopper_threadc\
-    > temp_output.tmp
+    --trim-approach trim-by-quality \
+    --input $fastq_file \
+    --cutoff $params.chopper_cutoff \
+    --threads $params.chopper_threadc |
+    gzip > filtered_"$sample_id".fastq.gz
 
-    if [ -s temp_output.tmp ]; then
-        mv temp_output.tmp filtered_${fastq_file}
-    else
-        rm -f temp_output.tmp
-    fi
     """
 }
