@@ -59,12 +59,16 @@ process EMU_ABUNDANCE {
     tuple val(sample_id), path(fastq_file)
 
     output:
-    path("results/*abundance.tsv"), emit: taxons, optional: true
-    path("results/*distributions.tsv"), emit: distributions, optional: true
+    path("results/*abundance.tsv"), emit: taxons
+    path("results/*distributions.tsv"), emit: distributions
 
     script:
     """
-    emu abundance "$fastq_file" --db "$db" --keep-counts --keep-read-assignments --threads $params.emu_threadc
+    emu abundance "$fastq_file" --db "$db" \
+      --keep-counts \
+      --keep-read-assignments \
+      --threads $task.cpus \
+      --output-basename "$sample_id"
     """
 }
 
@@ -76,11 +80,11 @@ process EMU_COMBINATOR {
     path all_rels
 
     output:
-    path ("emu-combined-species.tsv"), emit: combined
+    path ("emu-combined-species-counts.tsv"), emit: combined
 
     script:
     """
-    emu combine-outputs --counts $all_rels species
+    emu combine-outputs --counts . species
     """
 
 }
