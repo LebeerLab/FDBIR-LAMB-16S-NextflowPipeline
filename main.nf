@@ -3,12 +3,10 @@ include { DORADO_DEMULTIPLEX} from './modules/basecall_demultiplex.nf'
 include { NANOPLOT_QC } from './modules/qc_flows.nf'
 include { NANOPLOT_QC as NANOPLOT_QC_AFTER } from './modules/qc_flows.nf'
 include { CHOPPER_FILTER } from './modules/filtering.nf'
+include { SAVONT_ASV } from './modules/savont.nf' 
 include { EMU_ABUNDANCE } from './modules/emu_abundance.nf'
 include { EMU_COMBINATOR } from './modules/emu_abundance.nf'
 include { TIDYTACOS_CREATOR } from './modules/tidytacos_conversion.nf'
-include { TIDYTACOS_QC_CREATOR } from './modules/tidytacos_qc.nf'
-include { TIDYTACOS_QC_COMBINATOR } from './modules/tidytacos_qc.nf'
-include { NAIVEANALYSIS } from './modules/tidytacos_qc.nf'
 
 
 workflow {
@@ -90,6 +88,9 @@ workflow {
         .collect()
         )
 
+    // savont; just for shits and giggles at the moment
+    SAVONT_ASV(all_clean_fastq)
+
     // relative abundance estimation with emudb
     emudb = Channel.value(file(params.emu_dbdir))
     estimation_tsv = EMU_ABUNDANCE(emudb, all_clean_fastq)
@@ -109,6 +110,7 @@ workflow {
       filtered = all_clean_fastq
       nanoplot_before = NANOPLOT_QC.out
       nanoplot_after = NANOPLOT_QC_AFTER.out
+      savont = SAVONT_ASV.out
       emu_distrib = all_distributions_tsv
       emu_profile = profile
       tidytacos = TIDYTACOS_CREATOR.out
@@ -130,6 +132,10 @@ output {
         nanoplot_after { 
                 path "nanoplot/after"
                 }
+
+        savont {
+                path "savont_asvs"
+        }
 
         emu_distrib {
                 path "emu/read_distribution"
